@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Chess Shorts Board Pro</title>
+<style>
+  :root{
+    --page:#111317;
+    --panel:#1a1d23;
+    --panel-2:#20242b;
+    --light:#E7D7B6;
+    --dark:#6E8B57;
+    --accent:#F0C65A;
+    --text:#F7F5F0;
+    --muted:#A9AFBA;
+    --last:#E5C84C;
+    --select:#F2DB7A;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--page);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+  body{min-height:100vh;display:flex;justify-content:center}
+  .app{width:min(100vw,560px);padding:20px 14px 40px}
+  .brand{text-align:center;margin-bottom:14px}
+  .brand h1{font-size:22px;line-height:1.2;margin:0;font-weight:800;letter-spacing:.4px}
+  .brand p{font-size:12px;color:var(--muted);margin:6px 0 0}
+  .controls{
+    background:var(--panel);
+    border:1px solid #2b3039;
+    border-radius:16px;
+    padding:12px;
+    margin-bottom:16px;
+  }
+  textarea{
+    width:100%;min-height:66px;resize:none;background:#101217;color:#fff;
+    border:1px solid #303641;border-radius:11px;padding:10px;font-size:13px;outline:none
+  }
+  .row{display:flex;gap:8px;margin-top:9px}
+  button{
+    flex:1;border:none;border-radius:11px;padding:11px 10px;
+    font-size:14px;font-weight:700;background:#2A3039;color:#fff
+  }
+  button.primary{background:var(--accent);color:#161616}
+  .status{margin-top:9px;font-size:12px;color:var(--muted);min-height:16px}
+  .puzzle-title{
+    text-align:center;
+    font-size:24px;
+    font-weight:900;
+    letter-spacing:.5px;
+    margin:14px 0 5px
+  }
+  .side{
+    text-align:center;
+    color:#D2D5DA;
+    font-size:13px;
+    margin-bottom:12px
+  }
+  .board-shell{
+    width:100%;
+    aspect-ratio:1/1;
+    background:#0f1115;
+    border-radius:18px;
+    padding:7px;
+    box-shadow:0 20px 60px rgba(0,0,0,.35);
+    border:1px solid #2b2f36;
+  }
+  #board{
+    width:100%;height:100%;
+    display:grid;
+    grid-template-columns:repeat(8,1fr);
+    grid-template-rows:repeat(8,1fr);
+    border-radius:12px;
+    overflow:hidden;
+    user-select:none;
+    -webkit-user-select:none;
+    touch-action:manipulation;
+  }
+  .sq{
+    position:relative;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+  .light{background:var(--light)}
+  .dark{background:var(--dark)}
+  .sq.selected::after,
+  .sq.last::after{
+    content:"";
+    position:absolute;inset:0;z-index:1;pointer-events:none
+  }
+  .sq.selected::after{background:rgba(242,219,122,.48)}
+  .sq.last::after{background:rgba(229,200,76,.36)}
+  .piece{
+    position:relative;z-index:3;
+    width:84%;height:84%;
+    display:flex;align-items:center;justify-content:center;
+    transition:transform .12s ease;
+  }
+  .piece:active{transform:scale(.95)}
+  .piece svg{width:100%;height:100%;display:block}
+  .coord{
+    position:absolute;z-index:4;font-size:9px;font-weight:800;opacity:.62;pointer-events:none
+  }
+  .coord.file{right:3px;bottom:2px}
+  .coord.rank{left:3px;top:2px}
+  .tools{
+    display:flex;gap:8px;margin-top:14px
+  }
+  .tools button{background:var(--panel-2);font-size:13px}
+  .hint{text-align:center;color:var(--muted);font-size:12px;margin-top:10px}
+  body.clean .controls, body.clean .brand, body.clean .tools, body.clean .hint{display:none}
+  body.clean .app{padding-top:8vh}
+  body.clean .board-shell{border:none;box-shadow:none;padding:0;border-radius:0}
+  body.clean #board{border-radius:0}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="brand">
+    <h1>Chess Shorts Board Pro</h1>
+    <p>FEN → tap piece → tap destination → record</p>
+  </div>
+
+  <div class="controls">
+    <textarea id="fen">6k1/8/6KQ/8/8/8/8/8 w - - 0 1</textarea>
+    <div class="row">
+      <button class="primary" id="loadBtn">Load FEN</button>
+      <button id="flipBtn">Flip</button>
+    </div>
+    <div class="status" id="status">Ready.</div>
+  </div>
+
+  <div class="puzzle-title">FIND THE BEST MOVE</div>
+  <div class="side" id="sideText">White to move</div>
+
+  <div class="board-shell">
+    <div id="board"></div>
+  </div>
+
+  <div class="tools">
+    <button id="resetBtn">Reset</button>
+    <button id="coordsBtn">Hide Coords</button>
+    <button id="cleanBtn">Recording Mode</button>
+  </div>
+  <div class="hint">Designed for vertical Shorts screen recording.</div>
+</div>
+
+<script>
+const boardEl = document.getElementById("board");
+const fenEl = document.getElementById("fen");
+const statusEl = document.getElementById("status");
+const sideText = document.getElementById("sideText");
+
+let board = Array.from({length:8},()=>Array(8).fill(null));
+let initialBoard = null;
+let selected = null;
+let lastMove = [];
+let flipped = false;
+let showCoords = true;
+let sideToMove = "w";
+
+function svgPiece(type, color){
+  const isWhite = color === "w";
+  const fill = isWhite ? "#F8F6F1" : "#1D2127";
+  const stroke = isWhite ? "#262A31" : "#F1EEE7";
+  const sw = 2.2;
+
+  const common = `fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"`;
+
+  const shapes = {
+    K: `
+      <path ${common} d="M32 10h8v8h8v8h-8v8h-8v-8h-8v-8h8z"/>
+      <path ${common} d="M24 37c0-6 5-11 12-11s12 5 12 11l-3 12H27z"/>
+      <path ${common} d="M22 52h28l3 8H19z"/>
+    `,
+    Q: `
+      <circle ${common} cx="18" cy="18" r="4"/><circle ${common} cx="36" cy="13" r="4"/><circle ${common} cx="54" cy="18" r="4"/>
+      <path ${common} d="M18 22l8 24h20l8-24-9 12-9-17-9 17z"/>
+      <path ${common} d="M24 48h24l4 10H20z"/>
+    `,
+    R: `
+      <path ${common} d="M20 16h8v7h6v-7h8v7h6v-7h8v16H20z"/>
+      <path ${common} d="M25 32h26l-3 18H28z"/>
+      <path ${common} d="M22 52h32l3 8H19z"/>
+    `,
+    B: `
+      <path ${common} d="M36 12c7 6 10 12 6 18-2 3-5 5-7 7 5 2 8 7 8 12H29c0-5 3-10 8-12-4-3-7-6-7-11 0-5 2-9 6-14z"/>
+      <path fill="none" stroke="${stroke}" stroke-width="${sw}" d="M30 24l12 12"/>
+      <path ${common} d="M25 50h22l5 10H20z"/>
+    `,
+    N: `
+      <path ${common} d="M24 53c2-10 8-15 16-20-7-1-11-5-12-11 8 0 14 3 19 9 5 6 6 14 2 22z"/>
+      <circle cx="41" cy="27" r="2.3" fill="${stroke}" stroke="none"/>
+      <path ${common} d="M21 53h31l4 7H18z"/>
+    `,
+    P: `
+      <circle ${common} cx="36" cy="24" r="10"/>
+      <path ${common} d="M28 35h16l4 15H24z"/>
+      <path ${common} d="M22 52h28l4 8H18z"/>
+    `
+  };
+
+  return `<svg viewBox="0 0 72 72" aria-hidden="true">${shapes[type]}</svg>`;
+}
+
+function cloneBoard(b){ return b.map(r=>r.slice()); }
+
+function parseFEN(fen){
+  const parts = fen.trim().split(/\s+/);
+  const ranks = parts[0]?.split("/");
+  if(!ranks || ranks.length!==8) throw new Error("Invalid FEN");
+  const out=[];
+  for(const rank of ranks){
+    const row=[];
+    for(const ch of rank){
+      if(/[1-8]/.test(ch)){
+        for(let i=0;i<Number(ch);i++) row.push(null);
+      }else if(/[prnbqkPRNBQK]/.test(ch)){
+        row.push(ch);
+      }else{
+        throw new Error("Invalid FEN");
+      }
+    }
+    if(row.length!==8) throw new Error("Invalid FEN");
+    out.push(row);
+  }
+  sideToMove = parts[1]==="b" ? "b" : "w";
+  return out;
+}
+
+function squareName(r,c){
+  return String.fromCharCode(97+c)+(8-r);
+}
+
+function render(){
+  boardEl.innerHTML="";
+  let rows=[0,1,2,3,4,5,6,7], cols=[0,1,2,3,4,5,6,7];
+  if(flipped){rows.reverse();cols.reverse();}
+  for(const r of rows){
+    for(const c of cols){
+      const sq=document.createElement("div");
+      sq.className="sq "+(((r+c)%2===0)?"light":"dark");
+      if(selected && selected.r===r && selected.c===c) sq.classList.add("selected");
+      if(lastMove.some(m=>m.r===r&&m.c===c)) sq.classList.add("last");
+
+      const p=board[r][c];
+      if(p){
+        const wrap=document.createElement("div");
+        wrap.className="piece";
+        const color = p===p.toUpperCase() ? "w" : "b";
+        wrap.innerHTML=svgPiece(p.toUpperCase(),color);
+        sq.appendChild(wrap);
+      }
+
+      if(showCoords){
+        const bottom = flipped ? r===0 : r===7;
+        const left = flipped ? c===7 : c===0;
+        if(bottom){
+          const f=document.createElement("span");
+          f.className="coord file";
+          f.textContent=String.fromCharCode(97+c);
+          sq.appendChild(f);
+        }
+        if(left){
+          const rk=document.createElement("span");
+          rk.className="coord rank";
+          rk.textContent=8-r;
+          sq.appendChild(rk);
+        }
+      }
+
+      sq.addEventListener("click",()=>handleSquare(r,c));
+      boardEl.appendChild(sq);
+    }
+  }
+  sideText.textContent = sideToMove==="w" ? "White to move" : "Black to move";
+}
+
+function handleSquare(r,c){
+  const p=board[r][c];
+  if(!selected){
+    if(!p) return;
+    selected={r,c};
+    statusEl.textContent="Selected "+squareName(r,c);
+    render();
+    return;
+  }
+
+  if(selected.r===r && selected.c===c){
+    selected=null;statusEl.textContent="Selection cleared.";render();return;
+  }
+
+  const moving=board[selected.r][selected.c];
+  const captured=board[r][c];
+  const from=squareName(selected.r,selected.c);
+  const to=squareName(r,c);
+
+  board[r][c]=moving;
+  board[selected.r][selected.c]=null;
+  lastMove=[{r:selected.r,c:selected.c},{r,c}];
+  selected=null;
+  sideToMove = sideToMove==="w" ? "b" : "w";
+  statusEl.textContent = from+" → "+to+(captured?" (capture)":"");
+  render();
+}
+
+document.getElementById("loadBtn").onclick=()=>{
+  try{
+    board=parseFEN(fenEl.value);
+    initialBoard=cloneBoard(board);
+    selected=null;lastMove=[];
+    statusEl.textContent="Position loaded.";
+    render();
+  }catch(e){statusEl.textContent=e.message;}
+};
+
+document.getElementById("flipBtn").onclick=()=>{flipped=!flipped;render();};
+document.getElementById("resetBtn").onclick=()=>{
+  if(initialBoard){
+    board=cloneBoard(initialBoard);
+    selected=null;lastMove=[];
+    sideToMove=fenEl.value.trim().split(/\s+/)[1]==="b"?"b":"w";
+    statusEl.textContent="Reset.";
+    render();
+  }
+};
+document.getElementById("coordsBtn").onclick=(e)=>{
+  showCoords=!showCoords;
+  e.target.textContent=showCoords?"Hide Coords":"Show Coords";
+  render();
+};
+document.getElementById("cleanBtn").onclick=(e)=>{
+  document.body.classList.toggle("clean");
+  e.target.textContent=document.body.classList.contains("clean")?"Exit Recording":"Recording Mode";
+};
+
+board=parseFEN(fenEl.value);
+initialBoard=cloneBoard(board);
+render();
+</script>
+</body>
+</html>
